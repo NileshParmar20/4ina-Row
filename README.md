@@ -1,297 +1,406 @@
-# 🔴🟡 4 In A Row — Real-Time Multiplayer System
+# 4 In A Row — Real-Time Multiplayer Game
 
-A production-grade, real-time 4-in-a-row game with multiplayer matchmaking, an AI bot, live event streaming via Kafka, and full analytics.
+A production-grade real-time multiplayer **Connect Four** game built with Node.js, React, WebSockets, PostgreSQL, and Kafka. Players can compete against each other or face a competitive Minimax AI bot, with full matchmaking, reconnection logic, leaderboard, and decoupled analytics via Kafka.
+
+**Live Demo:** http://34.100.250.119:4173
 
 ---
 
-## Architecture Overview
+## Table of Contents
+
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Game Rules](#game-rules)
+- [Project Structure](#project-structure)
+- [Getting Started (Local)](#getting-started-local)
+- [Environment Variables](#environment-variables)
+- [Deployment](#deployment)
+- [API Reference](#api-reference)
+- [Kafka Events](#kafka-events)
+- [Analytics](#analytics)
+
+---
+
+## Features
+
+- **Real-time 1v1 multiplayer** via WebSockets (Socket.io)
+- **Competitive AI bot** using Minimax algorithm with alpha-beta pruning (Depth 4)
+- **Smart matchmaking** — 10 second wait, then automatic bot fallback
+- **30-second reconnection window** — disconnect mid-game and rejoin without forfeiting
+- **Live leaderboard** — tracks wins per player, updates after every game
+- **In-game chat** — real-time messaging between players during a match
+- **Game analytics** via Kafka — average game duration, most frequent winners
+- **Toast notifications** — real-time feedback for all game events
+- **Fully Dockerized** — single command to run the entire stack
+
+---
+
+## Tech Stack
+
+### Backend
+| Technology | Purpose |
+|-----------|---------|
+| Node.js + Express | REST API server |
+| Socket.io | Real-time WebSocket communication |
+| PostgreSQL + Sequelize | User data, game logs, leaderboard |
+| KafkaJS + Zookeeper | Event streaming for analytics |
+| bcryptjs | Password hashing |
+| jsonwebtoken | JWT authentication |
+
+### Frontend
+| Technology | Purpose |
+|-----------|---------|
+| React 18 + Vite | UI framework and build tool |
+| Tailwind CSS v4 | Styling |
+| Framer Motion | Animations |
+| Zustand | State management |
+| Axios | HTTP client |
+| Socket.io-client | WebSocket connection |
+
+### Infrastructure
+| Technology | Purpose |
+|-----------|---------|
+| Docker + Docker Compose | Container orchestration |
+| Zookeeper | Kafka coordination |
+| Kafka | Event streaming |
+| PostgreSQL 16 | Primary database |
+
+---
+
+## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Client Browser                           │
-│                  React + Vite + Tailwind CSS                    │
-│         pages: Login │ Lobby │ GameRoom │ Leaderboard           │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │  HTTP REST + WebSocket (Socket.io)
-┌──────────────────────────▼──────────────────────────────────────┐
-│                     Backend API (Node.js)                       │
-│                                                                 │
-│  ┌─────────────┐  ┌──────────────┐  ┌───────────────────────┐  │
-│  │SocketService│  │  GameEngine  │  │     BotService        │  │
-│  │             │  │  (7×6 Board) │  │  (Minimax α-β Depth4) │  │
-│  │ • Matchmaking│ │  • dropDisc  │  │  • getBotMove()       │  │
-│  │ • 30s Reconn│ │  • checkWin  │  │  • scoreBoard()       │  │
-│  │ • Forfeit   │ │  • isFull    │  │  • +100/+5/+2 heur.  │  │
-│  └─────────────┘  └──────────────┘  └───────────────────────┘  │
-│                                                                 │
-│  ┌────────────┐   ┌──────────────┐   ┌──────────────────────┐  │
-│  │KafkaService│   │ Auth Routes  │   │  Leaderboard Route   │  │
-│  │ • Produce  │   │ • /register  │   │  • Sorted by wins    │  │
-│  │ GAME_EVENTS│   │ • /login     │   │  • Pagination        │  │
-│  └────────────┘   │ • /me (JWT)  │   └──────────────────────┘  │
-│                   └──────────────┘                              │
-└─────────────────────────────────────────────────────────────────┘
-         │ Kafka          │ Sequelize        │ Mongoose
-┌────────▼──────┐  ┌──────▼────────┐  ┌─────▼───────────────────┐
-│     Kafka     │  │  PostgreSQL   │  │        MongoDB          │
-│  GAME_EVENTS  │  │  • users      │  │  • game_logs            │
-│  topic        │  │    - id       │  │    - gameID             │
-└────────┬──────┘  │    - username │  │    - finalBoard[42]     │
-         │         │    - email    │  │    - moveHistory[]      │
-┌────────▼──────┐  │    - password │  │    - durationMs        │
-│  Analytics    │  │    - winCount │  │    - avgMoveTimeMs      │
-│  Worker       │  │    - lossCount│  │  • daily_aggregates     │
-│  (Consumer)   │  │    - drawCount│  └─────────────────────────┘
-│               │  └───────────────┘
-│ • GAME_END →  │
-│   update logs │
-│ • daily agg.  │
-└───────────────┘
+┌─────────────────┐     WebSocket      ┌──────────────────┐
+│                 │ ◄─────────────────► │                  │
+│  React Frontend │                     │  Node.js Backend │
+│  (Port 4173)    │ ◄── REST API ──────► │  (Port 3001)     │
+│                 │                     │                  │
+└─────────────────┘                     └────────┬─────────┘
+                                                 │
+                                    ┌────────────▼──────────┐
+                                    │                       │
+                              ┌─────▼──────┐   ┌───────────▼──┐
+                              │ PostgreSQL  │   │ Kafka Broker │
+                              │ (Port 5432) │   │ (Port 29092) │
+                              └────────────┘   └──────┬───────┘
+                                                      │
+                                            ┌─────────▼────────┐
+                                            │ Analytics Worker  │
+                                            │ (Kafka Consumer)  │
+                                            └──────────────────┘
 ```
+
+**In-memory game state** is stored in Node.js `Map` objects for O(1) access — no Redis needed. Completed games are persisted to PostgreSQL with full move history stored as JSONB.
+
+---
+
+## Game Rules
+
+- Board: **7 columns × 6 rows**
+- Players take turns dropping discs into columns
+- Disc falls to the lowest available row (gravity)
+- **Win:** Connect 4 discs in a row — horizontally, vertically, or diagonally
+- **Draw:** Board fills completely with no winner
 
 ---
 
 ## Project Structure
 
 ```
-4inrow/
-├── docker-compose.yml          # Full orchestration
-├── .env.template               # Environment config template
+connect-four/
+├── docker-compose.yml          # Orchestrates all 6 services
+├── .env.template               # Environment variable template
 │
 ├── backend/
-│   ├── Dockerfile              # API server image
-│   ├── Dockerfile.worker       # Analytics consumer image
+│   ├── Dockerfile
+│   ├── Dockerfile.worker       # Separate image for analytics worker
 │   ├── package.json
 │   └── src/
 │       ├── app.js              # Express + Socket.io bootstrap
 │       ├── config/
-│       │   ├── postgres.js     # Sequelize connection
-│       │   └── mongo.js        # Mongoose connection
+│       │   └── postgres.js     # Sequelize connection
 │       ├── models/
-│       │   ├── User.js         # PostgreSQL: users table
-│       │   └── GameLog.js      # MongoDB: game_logs collection
-│       ├── services/
-│       │   ├── GameEngine.js   # Board logic & win detection (O(1) state)
-│       │   ├── BotService.js   # Minimax depth-4 with α-β pruning
-│       │   ├── SocketService.js# Matchmaking + reconnect + forfeit
-│       │   └── KafkaService.js # Kafka producer for GAME_EVENTS
-│       ├── analytics/
-│       │   └── worker.js       # Kafka consumer & MongoDB updater
-│       ├── middleware/
-│       │   └── auth.js         # JWT middleware
+│       │   ├── User.js         # User model (wins, losses, draws)
+│       │   └── GameLog.js      # Game log model (JSONB move history)
 │       ├── routes/
-│       │   ├── auth.js         # POST /register /login GET /me
-│       │   ├── leaderboard.js  # GET /leaderboard
-│       │   └── game.js         # GET /game/history /game/:id
-│       └── utils/
-│           └── logger.js       # Winston structured logging
+│       │   ├── auth.js         # Register, login, /me
+│       │   ├── leaderboard.js  # Top players by win count
+│       │   └── game.js         # Game history endpoints
+│       ├── services/
+│       │   ├── SocketService.js  # Matchmaking, game state, reconnection
+│       │   ├── GameEngine.js     # Board logic, win detection
+│       │   ├── BotService.js     # Minimax AI with alpha-beta pruning
+│       │   └── KafkaService.js   # Event producer
+│       ├── middleware/
+│       │   └── auth.js           # JWT middleware
+│       ├── utils/
+│       │   └── logger.js         # Winston logger
+│       └── analytics/
+│           └── worker.js         # Kafka consumer — analytics tracking
 │
 └── frontend/
-    ├── Dockerfile              # Vite build → Nginx serve
-    ├── nginx.conf              # SPA routing + proxy
-    ├── vite.config.js
-    ├── tailwind.config.js
+    ├── Dockerfile
+    ├── server.js               # Zero-dependency static file server
+    ├── package.json
     └── src/
-        ├── App.jsx             # Router with auth guards
-        ├── main.jsx
-        ├── index.css           # Tailwind + design tokens
-        ├── stores/
-        │   └── authStore.js    # Zustand auth state
-        ├── services/
-        │   └── api.js          # Axios instance with JWT interceptor
+        ├── App.jsx             # Router + auth guards + toast container
+        ├── pages/
+        │   ├── Login.jsx       # Register / Login
+        │   ├── Lobby.jsx       # Matchmaking hub + stats
+        │   ├── GameRoom.jsx    # Live game board + chat
+        │   └── Leaderboard.jsx # Player rankings
+        ├── components/
+        │   ├── Grid/           # Board, Cell, Disc components
+        │   ├── Chat/           # ChatWindow, Message
+        │   └── UI/             # Button, Modal, Toast
         ├── hooks/
         │   ├── useSocket.js    # Singleton Socket.io connection
-        │   └── useGameLogic.js # Full game state management hook
-        ├── components/
-        │   ├── Grid/
-        │   │   ├── Board.jsx   # 7×6 interactive grid
-        │   │   ├── Cell.jsx    # Individual slot with hover
-        │   │   └── Disc.jsx    # Animated game piece (framer-motion)
-        │   ├── Chat/
-        │   │   ├── ChatWindow.jsx
-        │   │   └── Message.jsx
-        │   └── UI/
-        │       ├── Button.jsx  # Multi-variant button
-        │       └── Modal.jsx   # Win/Loss/Draw/Forfeit alerts
-        └── pages/
-            ├── Login.jsx       # Auth (login + register tabs)
-            ├── Lobby.jsx       # Matchmaking + bot play + stats
-            ├── GameRoom.jsx    # Live game with board + chat
-            └── Leaderboard.jsx # Paginated win rankings
+        │   ├── useGameLogic.js # All game state + socket events
+        │   └── useToast.js     # Toast notification store
+        └── stores/
+            └── authStore.js    # Zustand auth store with refreshUser
 ```
 
 ---
 
-## Quick Start
+## Getting Started (Local)
 
-### 1. Clone and configure
+### Prerequisites
 
+- [Docker Desktop](https://www.docker.com/products/docker-desktop) installed and running
+
+### Steps
+
+**1. Clone the repository**
+```bash
+git clone https://github.com/YOURNAME/connect-four.git
+cd connect-four
+```
+
+**2. Create your environment file**
 ```bash
 cp .env.template .env
-# Edit .env — change all passwords and JWT_SECRET
 ```
 
-### 2. Launch with Docker Compose
+**3. Edit `.env` and set your passwords**
+```env
+POSTGRES_PASSWORD=your_password_here
+JWT_SECRET=any_long_random_string_minimum_64_chars
+```
 
+**4. Run the full stack**
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
-Services will start in dependency order:
-1. `zookeeper` → `kafka`
-2. `postgres` + `mongodb`
-3. `backend-api` (waits for all of the above)
-4. `analytics-worker` (waits for kafka + mongodb)
-5. `frontend-client` (waits for backend)
+First run takes 5–8 minutes (downloads images, builds containers).
 
-### 3. Access
+**5. Open the app**
 
 | Service | URL |
 |---------|-----|
-| Frontend | http://localhost:5173 |
+| Game (Frontend) | http://localhost:4173 |
 | Backend API | http://localhost:3001 |
-| Health check | http://localhost:3001/health |
+| Health Check | http://localhost:3001/health |
+
+**To stop:**
+```bash
+docker compose down
+```
+
+**To stop and wipe all data:**
+```bash
+docker compose down -v
+```
 
 ---
 
-## Technical Deep-Dives
+## Environment Variables
 
-### GameEngine (`O(1)` state access)
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `NODE_ENV` | Environment | `development` |
+| `BACKEND_PORT` | Backend port | `3001` |
+| `FRONTEND_PORT` | Frontend port | `4173` |
+| `VITE_API_URL` | Backend URL for browser | `http://localhost:3001` |
+| `VITE_WS_URL` | WebSocket URL for browser | `http://localhost:3001` |
+| `FRONTEND_URL` | Frontend origin (for CORS) | `http://localhost:4173` |
+| `JWT_SECRET` | JWT signing secret (min 64 chars) | — |
+| `JWT_EXPIRES_IN` | JWT expiry | `7d` |
+| `POSTGRES_HOST` | PostgreSQL host | `postgres` |
+| `POSTGRES_USER` | PostgreSQL username | — |
+| `POSTGRES_PASSWORD` | PostgreSQL password | — |
+| `POSTGRES_DB` | PostgreSQL database name | — |
+| `KAFKA_BROKERS` | Kafka broker addresses | `kafka:29092` |
+| `MATCHMAKING_TIMEOUT_MS` | Wait for opponent before bot | `10000` |
+| `RECONNECT_TIMEOUT_MS` | Reconnection window | `30000` |
+| `BOT_MINIMAX_DEPTH` | AI search depth | `4` |
 
-```
-Board: 2D array[6][7]  →  stored in-memory Map<gameID, GameState>
-Win check: 4 directions × all cells = O(ROWS × COLS) = O(42) = O(1) effectively
-```
+---
 
-Win detection scans all 4 directions (horizontal, vertical, both diagonals)
-from every cell, returning both the winner and winning cell coordinates for
-UI highlighting.
+## Deployment
 
-### Minimax Bot (Depth 4, Alpha-Beta Pruning)
+### Deployed On
 
-```
-Heuristic scoring per 4-cell window:
-  +100  own 4-in-a-row  (terminal win)
-  +5    3 own + 1 empty (strong threat)
-  +2    2 own + 2 empty (developing)
-  -5    3 opponent + 1 empty (must block)
+This project is deployed on **Google Cloud Compute Engine** (e2-standard-2, Mumbai region) running the full Docker stack.
 
-Center column bias: +2 per disc in column 3 (statistically best opening)
-Column search order: 3,2,4,1,5,0,6 (center-out for faster pruning)
-```
+**Live:** http://34.100.250.119:4173
 
-### 30-Second Reconnect / Forfeit Flow
+### Deploy Your Own Instance
 
-```
-disconnect event
-       │
-       ▼
-playerDisconnected emitted to room
-       │
-       ▼
-setTimeout(30s) → stored in reconnectTimers Map
-       │
-       ├── User reconnects within 30s
-       │         │
-       │         ▼
-       │   clearTimeout → rejoinGame()
-       │   emit('gameState', currentBoard)
-       │
-       └── 30s expires
-                 │
-                 ▼
-           forfeitGame()
-           → Winner gets DB win increment (PostgreSQL)
-           → GameLog updated (MongoDB)
-           → 'gameOver' emitted to room
-           → Kafka FORFEIT event published
+#### Requirements
+- Linux server with minimum **4GB RAM** (Kafka + Zookeeper require ~768MB each)
+- Docker and Docker Compose installed
+- Ports `3001` and `4173` open in your firewall
+
+#### Steps
+
+**1. Install Docker on your server**
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+sudo apt install -y docker-compose-plugin git
+newgrp docker
 ```
 
-### Kafka Event Flow
+**2. Clone and configure**
+```bash
+git clone https://github.com/YOURNAME/connect-four.git
+cd connect-four
+cp .env.template .env
+```
 
+Edit `.env` — replace `YOUR_SERVER_IP` with your server's public IP:
+```env
+NODE_ENV=production
+VITE_API_URL=http://YOUR_SERVER_IP:3001
+VITE_WS_URL=http://YOUR_SERVER_IP:3001
+FRONTEND_URL=http://YOUR_SERVER_IP:4173
+JWT_SECRET=your_long_random_secret_here
+POSTGRES_PASSWORD=your_strong_password
 ```
-Backend (Producer)              Kafka              Analytics Worker (Consumer)
-      │                       GAME_EVENTS                    │
-      │── GAME_START ─────────────►│──────────────────────►  │ log
-      │── MOVE_MADE ─────────────►│──────────────────────►  │ track
-      │── GAME_END ──────────────►│──────────────────────►  │ update GameLog
-      │── FORFEIT ───────────────►│──────────────────────►  │ update GameLog
-                                  │                          │ update daily_aggregates
+
+**3. Open firewall ports**
+```bash
+# Ubuntu firewall
+sudo ufw allow 3001
+sudo ufw allow 4173
+sudo ufw enable
 ```
+
+**4. Build and run**
+```bash
+docker compose up -d --build
+```
+
+**5. Verify**
+```bash
+docker compose ps              # all containers should show "Up"
+curl http://localhost:3001/health  # returns {"status":"ok"}
+```
+
+#### Update After Code Changes
+```bash
+git pull
+docker compose up -d --build
+```
+
+#### Free Hosting Options
+
+| Platform | RAM | Cost | Notes |
+|----------|-----|------|-------|
+| Google Cloud | 8GB | $300 free credit | Debit card accepted in India |
+| Oracle Cloud | 4GB | Free forever | Credit card required |
+| GitHub Codespaces | 4GB | 60 hrs/month free | No card needed |
 
 ---
 
 ## API Reference
 
 ### Auth
-| Method | Endpoint | Body | Response |
-|--------|----------|------|----------|
-| POST | `/api/auth/register` | `{username, email, password}` | `{token, user}` |
-| POST | `/api/auth/login` | `{email, password}` | `{token, user}` |
-| GET  | `/api/auth/me` | — | `{id, username, wins...}` |
 
-### Game
-| Method | Endpoint | Response |
-|--------|----------|----------|
-| GET | `/api/game/history` | `{games[], total}` |
-| GET | `/api/game/:gameID` | Full GameLog with moveHistory |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/auth/register` | Create account |
+| POST | `/api/auth/login` | Login, returns JWT |
+| GET | `/api/auth/me` | Get current user stats |
 
 ### Leaderboard
-| Method | Endpoint | Response |
-|--------|----------|----------|
-| GET | `/api/leaderboard?limit=20&offset=0` | `{leaderboard[], total}` |
 
-### Socket.io Events
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/leaderboard?limit=20&offset=0` | Top players by wins |
 
-**Emit (client → server)**
+### Game
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/game/history` | Current user's game history |
+| GET | `/api/game/:gameID` | Full game detail with move history |
+
+### WebSocket Events
+
+**Client → Server**
+
 | Event | Payload | Description |
 |-------|---------|-------------|
 | `joinQueue` | — | Join PvP matchmaking |
-| `cancelQueue` | — | Leave queue |
-| `playVsBot` | — | Start bot game immediately |
-| `makeMove` | `{col: number}` | Place disc in column |
-| `sendMessage` | `{message: string}` | Chat message |
-| `requestState` | — | Re-sync board (after reconnect) |
+| `cancelQueue` | — | Leave matchmaking queue |
+| `playVsBot` | — | Start a bot game instantly |
+| `makeMove` | `{ col }` | Drop disc in column |
+| `sendMessage` | `{ message }` | Send chat message |
+| `requestState` | — | Restore game after reconnect |
 
-**On (server → client)**
+**Server → Client**
+
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `gameStart` | GameState | Match found, game begins |
-| `gameState` | GameState | Current board (on reconnect) |
-| `moveMade` | `{move, board, currentDisc}` | Disc placed |
-| `gameOver` | `{result, winnerID, winCells}` | Game ended |
-| `playerDisconnected` | `{username, reconnectWindowMs}` | Opponent left |
-| `chatMessage` | `{from, message, timestamp}` | Chat received |
-| `queueJoined` | `{position}` | In matchmaking queue |
+| `gameStart` | game state | Game has started |
+| `moveMade` | `{ move, board, currentDisc }` | A move was played |
+| `gameOver` | `{ result, winnerID, winCells }` | Game ended |
+| `playerDisconnected` | `{ username, reconnectWindowMs }` | Opponent disconnected |
+| `chatMessage` | `{ username, message }` | New chat message |
+| `error` | `{ msg }` | Error occurred |
 
 ---
 
-## Environment Variables Reference
+## Kafka Events
 
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `JWT_SECRET` | 64+ char random string | `openssl rand -hex 32` |
-| `POSTGRES_PASSWORD` | DB password | strong password |
-| `MONGO_PASSWORD` | DB password | strong password |
-| `KAFKA_BROKERS` | Kafka bootstrap | `kafka:29092` |
-| `RECONNECT_TIMEOUT_MS` | Forfeit timer | `30000` |
-| `MATCHMAKING_TIMEOUT_MS` | Bot fallback | `10000` |
-| `BOT_MINIMAX_DEPTH` | AI difficulty | `4` (max ~6) |
+All game events are published to the `GAME_EVENTS` topic.
+
+| Event | When fired | Key fields |
+|-------|-----------|------------|
+| `GAME_START` | Game begins | `gameID`, `mode`, `players` |
+| `MOVE_MADE` | Each move | `gameID`, `move`, `currentDisc` |
+| `GAME_END` | Game completes | `gameID`, `result`, `winnerID`, `durationMs`, `totalMoves` |
+| `FORFEIT` | Player doesn't reconnect | `gameID`, `winnerID` |
 
 ---
 
-## Development (without Docker)
+## Analytics
 
-```bash
-# Start infra only
-docker-compose up postgres mongodb kafka zookeeper -d
+The analytics worker (`src/analytics/worker.js`) is an independent Kafka consumer that tracks:
 
-# Backend
-cd backend && npm install && npm run dev
+- **Average game duration** — computed using Welford's online algorithm, stored in the `game_metrics` PostgreSQL table. Updated after every completed game.
+- **Most frequent winners** — read directly from the `users` table ordered by `win_count`. Logged to console after every game showing the top 5 players.
 
-# Analytics worker (separate terminal)
-cd backend && npm run worker
+Analytics run in a separate Docker container completely decoupled from the game server — Kafka failure never affects gameplay.
 
-# Frontend
-cd frontend && npm install && npm run dev
-```
+---
+
+## Bot — How It Works
+
+The AI uses **Minimax with alpha-beta pruning** (depth 4):
+
+- Evaluates all possible moves up to 4 turns ahead
+- Alpha-beta pruning skips branches that can't affect the result — significantly faster than pure Minimax
+- Heuristic scoring per 4-cell window:
+  - `+100` — bot wins
+  - `+5` — 3 bot discs + 1 empty (strong threat)
+  - `+2` — 2 bot discs + 2 empty (developing)
+  - `-5` — 3 opponent discs + 1 empty (must block)
+- Centre column bias — prefers column 3 (strongest position statistically)
+- Search order: `3, 2, 4, 1, 5, 0, 6` (centre-out for faster pruning)
+
+The bot **always blocks** immediate opponent wins and **always takes** its own winning moves — it never plays randomly.
