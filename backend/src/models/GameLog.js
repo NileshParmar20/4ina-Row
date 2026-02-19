@@ -2,11 +2,12 @@ const { DataTypes } = require("sequelize");
 const { sequelize } = require("../config/postgres");
 
 /**
- * GameLog — stored in PostgreSQL using JSONB columns for arrays.
+ * GameLog — stored in PostgreSQL.
+ * Uses STRING instead of ENUM to avoid Sequelize alter:true ENUM bug.
+ * Valid values are enforced in the application layer.
  *
- * players      JSONB  — [{ userID, username, disc, isBot }]
- * moveHistory  JSONB  — [{ playerID, column, row, disc, timestamp }]
- * finalBoard   JSONB  — flat 42-element array, 0=empty 1=RED 2=YELLOW
+ * mode:   "PVP" | "BOT"
+ * result: "RED_WIN" | "YELLOW_WIN" | "DRAW" | "FORFEIT" | "IN_PROGRESS"
  */
 const GameLog = sequelize.define(
   "GameLog",
@@ -27,30 +28,32 @@ const GameLog = sequelize.define(
       allowNull: false,
       field:     "room_id",
     },
+    // "PVP" | "BOT"
     mode: {
-      type:      DataTypes.ENUM("PVP", "BOT"),
+      type:      DataTypes.STRING(8),
       allowNull: false,
     },
-    // Array of player objects — stored as JSONB
+    // [{ userID, username, disc, isBot }]
     players: {
       type:         DataTypes.JSONB,
       allowNull:    false,
       defaultValue: [],
     },
-    // Full move-by-move history — stored as JSONB
+    // [{ playerID, column, row, disc, timestamp }]
     moveHistory: {
       type:         DataTypes.JSONB,
       defaultValue: [],
       field:        "move_history",
     },
-    // Flat 42-element board snapshot — stored as JSONB
+    // Flat 42-element array: 0=empty, 1=RED, 2=YELLOW
     finalBoard: {
       type:         DataTypes.JSONB,
       defaultValue: [],
       field:        "final_board",
     },
+    // "RED_WIN" | "YELLOW_WIN" | "DRAW" | "FORFEIT" | "IN_PROGRESS"
     result: {
-      type:         DataTypes.ENUM("RED_WIN", "YELLOW_WIN", "DRAW", "FORFEIT", "IN_PROGRESS"),
+      type:         DataTypes.STRING(16),
       defaultValue: "IN_PROGRESS",
     },
     winnerID: {
@@ -94,7 +97,7 @@ const GameLog = sequelize.define(
     timestamps:  true,
     underscored: true,
     indexes: [
-      { fields: ["game_id"], unique: true },
+      { fields: ["game_id"],  unique: true },
       { fields: ["winner_id"] },
       { fields: ["result"] },
       { fields: ["started_at"] },

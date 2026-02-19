@@ -9,15 +9,12 @@ const rateLimit = require("express-rate-limit");
 const logger        = require("./utils/logger");
 const { sequelize } = require("./config/postgres");
 
-// ── Import ALL models before sequelize.sync() ─────────
-// This ensures Sequelize registers every table before syncing.
 require("./models/User");
 require("./models/GameLog");
 
 const { initKafkaProducer } = require("./services/KafkaService");
 const SocketService          = require("./services/SocketService");
 
-// ── Routes ────────────────────────────────────────────
 const authRoutes        = require("./routes/auth");
 const leaderboardRoutes = require("./routes/leaderboard");
 const gameRoutes        = require("./routes/game");
@@ -40,19 +37,15 @@ app.use(cors({
   credentials: true,
 }));
 
-// ── Middleware ────────────────────────────────────────
 app.use(helmet());
 app.use(express.json());
-app.use(
-  rateLimit({
-    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 900_000,
-    max:      Number(process.env.RATE_LIMIT_MAX)        || 100,
-    standardHeaders: true,
-    legacyHeaders:   false,
-  })
-);
+app.use(rateLimit({
+  windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 900_000,
+  max:      Number(process.env.RATE_LIMIT_MAX)        || 100,
+  standardHeaders: true,
+  legacyHeaders:   false,
+}));
 
-// ── Routes ────────────────────────────────────────────
 app.use("/api/auth",        authRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/game",        gameRoutes);
@@ -61,16 +54,20 @@ app.get("/health", (_req, res) =>
   res.json({ status: "ok", ts: new Date().toISOString() })
 );
 
-// ── Bootstrap ─────────────────────────────────────────
 async function bootstrap() {
   try {
     await sequelize.authenticate();
-    // alter:true adds new columns/tables without dropping existing data
+    // alter:true safe now — no ENUM types in any model
     await sequelize.sync({ alter: true });
-    logger.info("PostgreSQL connected and synced (Users + GameLogs)");
+    logger.info("PostgreSQL connected and tables synced");
 
-    await initKafkaProducer();
-    logger.info("Kafka producer ready");
+    // Kafka optional — game works without it
+    try {
+      await initKafkaProducer();
+      logger.info("Kafka producer ready");
+    } catch {
+      logger.warn("Kafka unavailable — analytics disabled, game continues normally");
+    }
 
     SocketService.init(server);
     logger.info("Socket.io initialised");
@@ -86,5 +83,4 @@ async function bootstrap() {
 }
 
 bootstrap();
-
 module.exports = { app, server };
