@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+/* ════════════════════════════════════════════════
+   Tailwind v4 — all config lives here via @theme
+   No tailwind.config.js or postcss.config.js needed
+   ════════════════════════════════════════════════ */
+
+@theme {
+  /* ── Fonts ───────────────────────────────────── */
+  --font-display: "Space Grotesk", sans-serif;
+  --font-body:    "DM Sans", sans-serif;
+  --font-mono:    "JetBrains Mono", monospace;
+
+  /* ── Brand palette ───────────────────────────── */
+  --color-brand-950: #05020f;
+  --color-brand-900: #0d0720;
+  --color-brand-800: #1a0d3d;
+  --color-brand-700: #2d1570;
+  --color-brand-600: #4a22b3;
+  --color-brand-500: #6d3ef7;
+  --color-brand-400: #8f6bfa;
+  --color-brand-300: #b59cfc;
+  --color-brand-200: #d6c8fd;
+  --color-brand-100: #ede6ff;
+
+  /* ── Disc colours ────────────────────────────── */
+  --color-red-disc:    #ff3d3d;
+  --color-red-glow:    #ff000066;
+  --color-yellow-disc: #ffd93d;
+  --color-yellow-glow: #ffcc0066;
+
+  /* ── Grid ────────────────────────────────────── */
+  --color-grid-cell:   #1e1535;
+  --color-grid-border: #2a1f4a;
+
+  /* ── Animations ──────────────────────────────── */
+  --animate-drop-disc: dropDisc 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  --animate-pulse-win: pulseWin 0.8s ease-in-out infinite alternate;
+  --animate-fade-in:   fadeIn 0.4s ease forwards;
+  --animate-slide-up:  slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  --animate-shake:     shake 0.4s ease;
+
+  @keyframes dropDisc {
+    0%   { transform: translateY(-300px); opacity: 0; }
+    100% { transform: translateY(0);      opacity: 1; }
+  }
+  @keyframes pulseWin {
+    0%   { box-shadow: 0 0 8px 2px var(--glow-color);  transform: scale(1); }
+    100% { box-shadow: 0 0 20px 6px var(--glow-color); transform: scale(1.08); }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(24px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    20%     { transform: translateX(-6px); }
+    40%     { transform: translateX(6px); }
+    60%     { transform: translateX(-4px); }
+    80%     { transform: translateX(4px); }
+  }
+}
+
+/* ── Base resets ─────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--color-brand-950);
+  color: #e8e0ff;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, h5 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* ── Scrollbar ───────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #4a22b3; border-radius: 3px; }
+
+/* ── Utility classes ─────────────────────────────── */
+.glass {
+  background: rgb(255 255 255 / 0.05);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgb(255 255 255 / 0.10);
+  border-radius: 1rem;
+}
+
+.text-neon {
+  text-shadow: 0 0 8px currentColor, 0 0 20px currentColor;
+}
+
+.grid-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at 30% 30%, #1e1535 0%, #0d0720 100%);
+  box-shadow: inset 0 4px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+
+.disc-red {
+  background: radial-gradient(ellipse at 35% 30%, #ff7070, #cc1111);
+  box-shadow: 0 4px 16px rgba(255,0,0,0.4), inset 0 -3px 6px rgba(0,0,0,0.4);
+}
+
+.disc-yellow {
+  background: radial-gradient(ellipse at 35% 30%, #ffe866, #e6a800);
+  box-shadow: 0 4px 16px rgba(255,200,0,0.4), inset 0 -3px 6px rgba(0,0,0,0.4);
+}
+
+.disc-win {
+  animation: var(--animate-pulse-win);
+}
+
+.starfield {
+  background-image:
+    radial-gradient(1px 1px at 10% 20%, rgba(255,255,255,0.4) 0%, transparent 100%),
+    radial-gradient(1px 1px at 50% 80%, rgba(255,255,255,0.3) 0%, transparent 100%),
+    radial-gradient(1px 1px at 85% 40%, rgba(255,255,255,0.3) 0%, transparent 100%),
+    radial-gradient(1px 1px at 30% 60%, rgba(255,255,255,0.2) 0%, transparent 100%),
+    radial-gradient(1px 1px at 70% 15%, rgba(255,255,255,0.4) 0%, transparent 100%);
+}
