@@ -290,13 +290,25 @@ function applyMove(game, col, disc) {
   // Check win
   const winResult = GameEngine.checkWin(game.board, disc);
   if (winResult) {
-    finishGame(game, disc, "WIN", winResult.cells);
+    // Emit the final move first so clients animate the disc landing,
+    // then delay gameOver so players can see the winning piece before the modal.
+    _io.to(getRoomID(game.gameID)).emit("moveMade", {
+      move,
+      board:       game.board,
+      currentDisc: game.currentDisc,
+    });
+    setTimeout(() => finishGame(game, disc, "WIN", winResult.cells), 1800);
     return;
   }
 
   // Check draw
   if (GameEngine.isBoardFull(game.board)) {
-    finishGame(game, null, "DRAW", []);
+    _io.to(getRoomID(game.gameID)).emit("moveMade", {
+      move,
+      board:       game.board,
+      currentDisc: game.currentDisc,
+    });
+    setTimeout(() => finishGame(game, null, "DRAW", []), 1800);
     return;
   }
 

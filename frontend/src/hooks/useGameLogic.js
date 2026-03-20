@@ -50,31 +50,35 @@ export function useGameLogic() {
 
       moveMade: ({ move, board, currentDisc }) => {
         setAnimatingCol(move.column);
-        setTimeout(() => setAnimatingCol(null), 400);
+        setTimeout(() => setAnimatingCol(null), 1200);
         setGameState((prev) =>
           prev ? { ...prev, board, currentDisc, moveCount: (prev.moveCount || 0) + 1 } : prev
         );
       },
 
       gameOver: (result) => {
-        setGameOver(result);
-        setGameState((prev) => prev ? { ...prev, status: "finished" } : prev);
-        clearReconnectInterval();
+        // Delay processing gameOver so the final disc drop animation (600ms)
+        // finishes first — players get to see the winning piece land.
+        setTimeout(() => {
+          setGameOver(result);
+          setGameState((prev) => prev ? { ...prev, status: "finished" } : prev);
+          clearReconnectInterval();
 
-        // Toast for result
-        const { result: outcome, winnerID } = result;
-        if (outcome === "DRAW") {
-          toast.info("🤝 It's a draw!");
-        } else if (winnerID === user?.id) {
-          toast.success("🏆 You won!");
-        } else if (outcome === "FORFEIT") {
-          toast.warning("🏳️ Opponent forfeited — you win!");
-        } else {
-          toast.error("😞 You lost this one.");
-        }
+          // Toast for result
+          const { result: outcome, winnerID } = result;
+          if (outcome === "DRAW") {
+            toast.info("🤝 It's a draw!");
+          } else if (winnerID === user?.id) {
+            toast.success("🏆 You won!");
+          } else if (outcome === "FORFEIT") {
+            toast.warning("🏳️ Opponent forfeited — you win!");
+          } else {
+            toast.error("😞 You lost this one.");
+          }
 
-        // Refresh stats immediately so lobby shows updated wins/losses
-        refreshUser();
+          // Refresh stats immediately so lobby shows updated wins/losses
+          refreshUser();
+        }, 1000); // wait for final disc to land and players to see it
       },
 
       queueJoined: () => {
